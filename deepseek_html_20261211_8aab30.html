@@ -1,0 +1,389 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Guinorlax 😺🍔</title>
+<style>
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  body {
+    font-family: system-ui, sans-serif;
+    background: #1a0f2e;
+    display: flex;
+    justify-content: center;
+    align-items: center;
+    min-height: 100vh;
+    overflow: hidden;
+  }
+  #game {
+    position: relative;
+    width: 420px;
+    height: 620px;
+    max-width: 100vw;
+    max-height: 100vh;
+    background: linear-gradient(#87ceeb, #b0e0e6 60%, #90ee90);
+    overflow: hidden;
+    border-radius: 16px;
+    box-shadow: 0 0 50px rgba(255, 150, 100, 0.5);
+    touch-action: none;
+    cursor: none;
+  }
+  #game::after {
+    /* Grama no chão */
+    content: '';
+    position: absolute;
+    bottom: 0; left: 0; right: 0;
+    height: 40px;
+    background: linear-gradient(#7cc576, #4caf50);
+    border-top: 4px solid #3d8b40;
+  }
+  .falling {
+    position: absolute;
+    font-size: 38px;
+    user-select: none;
+    will-change: transform;
+    z-index: 2;
+  }
+  #player {
+    position: absolute;
+    /* font-size: 56px;  ← REMOVA */
+    user-select: none;
+    z-index: 3;
+    /* transition: font-size ... ← REMOVA */
+    /* line-height: 1; ← REMOVA */
+    filter: drop-shadow(0 4px 6px rgba(0,0,0,0.3));
+    /* width e height agora são controlados via JS */
+  }
+
+  #player img {
+    width: 100%;
+    height: 100%;
+    display: block;
+    object-fit: contain;
+    pointer-events: none;  /* deixa o mouse "passar" pela imagem */
+    image-rendering: pixelated; /* ⬅️ REMOVA essa linha se a imagem NÃO for pixel art */
+  }
+  #hud {
+    position: absolute;
+    top: 12px; left: 12px; right: 12px;
+    display: flex;
+    justify-content: space-between;
+    color: #fff;
+    font-weight: bold;
+    font-size: 20px;
+    text-shadow: 0 2px 6px rgba(0,0,0,0.5);
+    z-index: 10;
+  }
+  #overlay {
+    position: absolute;
+    inset: 0;
+    background: rgba(10, 5, 30, 0.9);
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    align-items: center;
+    color: #fff;
+    text-align: center;
+    padding: 24px;
+    z-index: 20;
+  }
+  #overlay h1 { font-size: 30px; margin-bottom: 10px; }
+  #overlay p { margin-bottom: 8px; opacity: 0.9; font-size: 15px; }
+  #overlay .emoji { font-size: 60px; margin-bottom: 10px; }
+  #overlay button {
+    margin-top: 22px;
+    padding: 14px 36px;
+    font-size: 19px;
+    font-weight: bold;
+    border: none;
+    border-radius: 999px;
+    background: linear-gradient(135deg, #ff8c42, #ff3d77);
+    color: #fff;
+    cursor: pointer;
+    box-shadow: 0 6px 24px rgba(255, 100, 100, 0.6);
+    transition: transform 0.15s;
+  }
+  #overlay button:hover { transform: scale(1.06); }
+  .hidden { display: none !important; }
+
+  /* Efeito de partícula ao comer */
+  .pop {
+    position: absolute;
+    font-size: 24px;
+    font-weight: bold;
+    color: #ffeb3b;
+    text-shadow: 0 2px 8px rgba(0,0,0,0.6);
+    pointer-events: none;
+    z-index: 5;
+    animation: popUp 0.7s ease-out forwards;
+  }
+  @keyframes popUp {
+    0%   { transform: translateY(0) scale(0.6); opacity: 1; }
+    100% { transform: translateY(-60px) scale(1.4); opacity: 0; }
+  }
+</style>
+</head>
+<body>
+<div id="game">
+  <div id="hud">
+    <span>🍔 <span id="score">0</span></span>
+    <span>❤️ <span id="lives">3</span></span>
+    <span>📏 <span id="size">0</span></span>
+  </div>
+
+ <div id="player"><img src="Guinorlax.png" alt="bichinho"></div>
+
+  <div id="overlay">
+    <div class="emoji">😺🍔</div>
+    <h1>Guinorlax</h1>
+    <p>Mova com ← → ou mouse/toque</p>
+    <p>Coma 🍔 para crescer. Não deixe as 💣 caírem!</p>
+    <button id="startBtn">Jogar</button>
+  </div>
+</div>
+
+<script>
+const game = document.getElementById('game');
+const player = document.getElementById('player');
+const scoreEl = document.getElementById('score');
+const livesEl = document.getElementById('lives');
+const sizeEl = document.getElementById('size');
+const overlay = document.getElementById('overlay');
+const startBtn = document.getElementById('startBtn');
+
+let W, H;
+let playerX;
+let playerSize = 56;
+const GROUND_Y = 40;
+let keys = { left: false, right: false };
+let items = [];
+let score = 0;
+let lives = 3;
+let running = false;
+let lastTime = 0;
+let frameId = null;
+let spawnTimer = 0;
+let spawnInterval = 950;
+let difficultyTimer = 0;
+let playerSpeed = 7;
+
+function updateDimensions() {
+  W = game.clientWidth;
+  H = game.clientHeight;
+  if (playerX === undefined) playerX = W / 2 - playerSize / 2;
+  setPlayerX(playerX);
+}
+window.addEventListener('resize', () => {
+  W = game.clientWidth;
+  H = game.clientHeight;
+  setPlayerX(playerX);
+});
+
+function setPlayerX(x) {
+  playerX = Math.max(0, Math.min(W - playerSize, x));
+  player.style.left = playerX + 'px';
+}
+function setPlayerSize(s) {
+  playerSize = s;
+  player.style.width = s + 'px';
+  player.style.height = s + 'px';
+  player.style.bottom = GROUND_Y + 'px';
+  setPlayerX(playerX);
+}
+
+player.style.bottom = GROUND_Y + 'px';
+setPlayerSize(playerSize);
+
+document.addEventListener('keydown', e => {
+  if (e.key === 'ArrowLeft' || e.key === 'a') keys.left = true;
+  if (e.key === 'ArrowRight' || e.key === 'd') keys.right = true;
+});
+document.addEventListener('keyup', e => {
+  if (e.key === 'ArrowLeft' || e.key === 'a') keys.left = false;
+  if (e.key === 'ArrowRight' || e.key === 'd') keys.right = false;
+});
+game.addEventListener('mousemove', e => {
+  const rect = game.getBoundingClientRect();
+  setPlayerX(e.clientX - rect.left - playerSize / 2);
+});
+game.addEventListener('touchmove', e => {
+  e.preventDefault();
+  const rect = game.getBoundingClientRect();
+  setPlayerX(e.touches[0].clientX - rect.left - playerSize / 2);
+}, { passive: false });
+
+function spawnItem() {
+  const isBurger = Math.random() < 0.72;
+  const el = document.createElement('div');
+  el.className = 'falling';
+  el.textContent = isBurger ? '🍔' : '💣';
+  const size = 38;
+  const x = Math.random() * (W - size);
+  el.style.left = x + 'px';
+  el.style.top = '-50px';
+  game.appendChild(el);
+  items.push({
+    el, x, y: -50,
+    type: isBurger ? 'burger' : 'bomb',
+    speed: 2.8 + Math.random() * 1.8,
+    size
+  });
+}
+
+function popEffect(x, y, text, color) {
+  const p = document.createElement('div');
+  p.className = 'pop';
+  p.textContent = text;
+  p.style.left = x + 'px';
+  p.style.top = y + 'px';
+  if (color) p.style.color = color;
+  game.appendChild(p);
+  setTimeout(() => p.remove(), 700);
+}
+
+function endGame() {
+  running = false;
+  cancelAnimationFrame(frameId);
+  overlay.innerHTML = `
+    <div class="emoji">😺💤</div>
+    <h1>Fim de Jogo!</h1>
+    <p>Você comeu <strong>${score}</strong> hambúrguer${score === 1 ? '' : 'es'} 🍔</p>
+    <p>Tamanho final: <strong>${Math.round((playerSize / 56) * 100)}%</strong></p>
+    <button id="restartBtn">Jogar de Novo</button>
+  `;
+  overlay.classList.remove('hidden');
+  document.getElementById('restartBtn').addEventListener('click', startGame);
+}
+
+// ✅ NOVO: retângulo de colisão JUSTO (menor que o visual)
+// O emoji ocupa ~75% do quadrado, então usamos uma caixa interna
+function getPlayerHitbox() {
+  const hitW = playerSize * 0.55;
+  const hitH = playerSize * 0.45;
+  return {
+    x: playerX + (playerSize - hitW) / 2,
+    y: H - GROUND_Y - playerSize + (playerSize - hitH) / 2,
+    w: hitW,
+    h: hitH
+  };
+}
+
+// ✅ NOVO: hitbox dos itens (também interna, mais justa)
+function getItemHitbox(it) {
+  const shrink = it.size * 0.25; // 25% de margem
+  return {
+    x: it.x + shrink,
+    y: it.y + shrink,
+    w: it.size - shrink * 2,
+    h: it.size - shrink * 2
+  };
+}
+
+function rectsOverlap(a, b) {
+  return a.x < b.x + b.w &&
+         a.x + a.w > b.x &&
+         a.y < b.y + b.h &&
+         a.y + a.h > b.y;
+}
+
+function loop(time) {
+  if (!running) return;
+  const dt = Math.min(time - lastTime, 50);
+  lastTime = time;
+  const t = dt / 16;
+
+  if (keys.left) setPlayerX(playerX - playerSpeed * t);
+  if (keys.right) setPlayerX(playerX + playerSpeed * t);
+
+  spawnTimer += dt;
+  if (spawnTimer > spawnInterval) {
+    spawnTimer = 0;
+    spawnItem();
+  }
+
+  difficultyTimer += dt;
+  if (difficultyTimer > 10000) {
+    difficultyTimer = 0;
+    spawnInterval = Math.max(380, spawnInterval - 70);
+  }
+
+  const pBox = getPlayerHitbox();
+  const floorY = H - GROUND_Y;
+
+  items.forEach(it => {
+    it.y += it.speed * t;
+    it.el.style.top = it.y + 'px';
+
+    const iBox = getItemHitbox(it);
+
+    // Colisão justa (AABB com hitboxes internas)
+    if (rectsOverlap(iBox, pBox)) {
+      it.caught = true;
+      it.el.remove();
+
+      if (it.type === 'burger') {
+        score++;
+        scoreEl.textContent = score;
+        popEffect(it.x, it.y, '+1', '#ffeb3b');
+        const newSize = Math.min(playerSize * 1.08, 140);
+        setPlayerSize(newSize);
+        sizeEl.textContent = Math.round((newSize / 56) * 100) + '%';
+      } else {
+        // BOMBA acertou o bichinho = perde vida
+        lives--;
+        livesEl.textContent = lives;
+        popEffect(it.x, it.y, '-1 ❤️', '#ff4d4d');
+        const newSize = Math.max(playerSize * 0.9, 56);
+        setPlayerSize(newSize);
+        sizeEl.textContent = Math.round((newSize / 56) * 100) + '%';
+      }
+      return;
+    }
+
+    // ✅ CORRIGIDO: bomba que cai no chão SÓ some (sem tirar vida)
+    if (it.y + it.size >= floorY) {
+      it.gone = true;
+      it.el.remove();
+      if (it.type === 'bomb') {
+        // efeito visual de explosão, mas SEM perder vida
+        popEffect(it.x, floorY - 40, '💥', '#ffaa44');
+      }
+    }
+  });
+
+  items = items.filter(it => !it.caught && !it.gone);
+
+  if (lives <= 0) {
+    endGame();
+    return;
+  }
+
+  frameId = requestAnimationFrame(loop);
+}
+
+function startGame() {
+  overlay.classList.add('hidden');
+  document.querySelectorAll('.falling, .pop').forEach(el => el.remove());
+  items = [];
+  score = 0;
+  lives = 3;
+  spawnTimer = 0;
+  difficultyTimer = 0;
+  spawnInterval = 950;
+  scoreEl.textContent = '0';
+  livesEl.textContent = '3';
+  updateDimensions();
+  setPlayerSize(56);
+  sizeEl.textContent = '100%';
+  setPlayerX(W / 2 - playerSize / 2);
+  running = true;
+  lastTime = performance.now();
+  frameId = requestAnimationFrame(loop);
+}
+
+startBtn.addEventListener('click', startGame);
+updateDimensions();
+sizeEl.textContent = '100%';
+</script>
+</body>
+</html>
